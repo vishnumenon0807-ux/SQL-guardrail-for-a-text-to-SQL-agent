@@ -1,0 +1,6 @@
+sqlglot
+psycopg[binary]
+requests
+fastapi
+uvicorn
+pytest

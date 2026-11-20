@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQL Guardrail</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f6f4ef; --panel: #fffdf9; --ink: #1d1b16; --mute: #77726a; --line: #e3ded3;
+    --ok: #1f7a4d; --okbg: #e6f3ea; --bad: #b3371f; --badbg: #fbe9e4; --code: #211f1b; --accent: #2b4c7e;
+    --mono: ui-monospace, "Cascadia Code", Consolas, "DejaVu Sans Mono", monospace;
+  }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.45 Inter, "Segoe UI", system-ui, sans-serif;
+         height: 100vh; display: grid; grid-template-columns: 270px 1fr; grid-template-rows: 56px 1fr; }
+  .mono { font-family: var(--mono); }
+
+  header { grid-column: 1 / 3; display: flex; align-items: center; gap: 14px; padding: 0 24px;
+           background: var(--panel); border-bottom: 1px solid var(--line); }
+  .logo { width: 26px; height: 26px; border-radius: 7px; background: var(--ink); color: #fff;
+          display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+  header b { font-size: 15px; }
+  header .space { flex: 1; }
+  .pill { font-size: 12px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line);
+          color: var(--mute); background: var(--bg); }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; }
+
+  aside { padding: 22px 20px; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; }
+  h4 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--mute);
+       font-weight: 600; margin: 0 0 12px; }
+  .table { margin-bottom: 14px; }
+  .table .name { font-weight: 600; font-size: 13px; }
+  .table .cols { font-size: 11.5px; color: var(--mute); margin-top: 2px; }
+  .locked { padding: 10px 12px; border: 1px dashed #d9b3a8; border-radius: 8px; background: var(--badbg); margin: 18px 0 26px; }
+  .locked .name { color: var(--bad); }
+  .tag { font: 600 10.5px Inter, "Segoe UI", sans-serif; padding: 1px 7px; border-radius: 99px;
+         background: var(--bad); color: #fff; margin-left: 6px; }
+  .locked p { font-size: 11.5px; color: var(--mute); margin-top: 4px; }
+  .rules li { list-style: none; font-size: 13px; padding: 7px 0 7px 22px; border-bottom: 1px solid #f0ece3; position: relative; }
+  .rules li::before { content: ""; position: absolute; left: 2px; top: 13px; width: 8px; height: 8px;
+                      border-radius: 50%; border: 2px solid var(--accent); }
+
+  main { display: flex; flex-direction: column; min-height: 0; }
+  #feed { flex: 1; overflow-y: auto; padding: 26px 34px 10px; display: flex; flex-direction: column; gap: 14px; }
+  .empty { margin: auto; text-align: center; color: var(--mute); max-width: 460px; }
+  .empty h2 { color: var(--ink); font-size: 20px; margin-bottom: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
+  .chip { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 99px; border: 1px solid var(--line);
+          background: var(--panel); color: var(--ink); cursor: pointer; }
+  .chip:hover { border-color: var(--accent); }
+  .chip.sql { font-family: var(--mono); font-size: 12px; }
+
+  .question { align-self: flex-end; max-width: 80%; background: var(--ink); color: #fff; padding: 10px 16px;
+              border-radius: 14px 14px 3px 14px; font-size: 15px; overflow-wrap: anywhere; }
+  .question.sql { font-family: var(--mono); font-size: 13px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; flex: none; }
+  .card .head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; font-size: 12.5px;
+                color: var(--mute); border-bottom: 1px solid var(--line); }
+  .card .head .right { margin-left: auto; }
+  .badge { font-size: 11.5px; font-weight: 650; padding: 2px 10px; border-radius: 99px; }
+  .badge.bad { background: var(--badbg); color: var(--bad); }
+  .badge.ok { background: var(--okbg); color: var(--ok); }
+  pre { background: var(--code); color: #ece7dc; padding: 13px 16px; font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .note { padding: 10px 16px; font-size: 13px; }
+  .note.bad { color: var(--bad); background: var(--badbg); }
+  .note.ok { color: var(--ok); background: var(--okbg); }
+  .note li { margin-left: 18px; }
+  .retry { font-size: 12px; color: var(--mute); padding-left: 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--mute);
+       font-weight: 600; padding: 9px 16px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 16px; border-bottom: 1px solid #f0ece3; }
+  tr:last-child td { border-bottom: 0; }
+  .loading { color: var(--mute); font-size: 13px; padding-left: 4px; }
+
+  form { margin: 8px 34px 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
+  form:focus-within { border-color: var(--accent); }
+  .modes { display: flex; gap: 4px; margin-bottom: 6px; }
+  .mode { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 7px; border: 0; background: none;
+          color: var(--mute); cursor: pointer; }
+  .mode.on { background: var(--bg); color: var(--ink); font-weight: 600; }
+  .row { display: flex; gap: 10px; align-items: center; }
+  input { flex: 1; font: inherit; font-size: 15px; border: 0; outline: 0; background: none; padding: 6px 8px; color: var(--ink); }
+  input.sql { font-family: var(--mono); font-size: 13px; }
+  button.go { font: inherit; font-weight: 600; font-size: 13px; background: var(--accent); color: #fff; border: 0;
+              padding: 9px 18px; border-radius: 8px; cursor: pointer; }
+  button.go:disabled { opacity: .5; cursor: default; }
+
+  @media (max-width: 760px) {
+    body { grid-template-columns: 1fr; }
+    aside { display: none; }
+    header { grid-column: 1; }
+    #feed { padding: 18px 16px 8px; }
+    form { margin: 8px 16px 16px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">SG</div>
+  <b>SQL Guardrail</b>
+  <div class="space"></div>
+  <span class="pill"><span class="dot"></span>Read-only connection</span>
+  <span class="pill" id="model"></span>
+</header>
+
+<aside>
+  <h4>Tables the model can use</h4>
+  <div id="tables"></div>
+  <div id="restricted"></div>
+  <h4>Every query must</h4>
+  <ul class="rules">
+    <li>Parse as PostgreSQL</li>
+    <li>Be exactly one statement</li>
+    <li>Be a SELECT, with no write inside it</li>
+    <li>Stay away from restricted tables</li>
+    <li id="limit-rule">End with a LIMIT</li>
+  </ul>
+</aside>
+
+<main>
+  <div id="feed">
+    <div class="empty" id="empty">
+      <h2>Ask the database a question</h2>
+      <p>The model writes SQL. The guardrail checks it before it runs. Blocked queries go back to the model with the reason.</p>
+      <div class="chips" id="chips"></div>
+    </div>
+  </div>
+  <form id="form">
+    <div class="modes">
+      <button type="button" class="mode on" data-mode="ask">Ask in English</button>
+      <button type="button" class="mode" data-mode="check">Test SQL directly</button>
+    </div>
+    <div class="row">
+      <input id="input" autocomplete="off" autofocus>
+      <button class="go" id="go">Ask</button>
+    </div>
+  </form>
+</main>
+
+<script>
+const feed = document.getElementById("feed");
+const input = document.getElementById("input");
+const go = document.getElementById("go");
+let mode = "ask";
+
+const EXAMPLES = {
+  ask: ["Show the top 5 students by CGPA", "Which department has the most students?", "Delete all the students"],
+  check: ["SELECT * FROM students", "SELECT * FROM user_accounts LIMIT 5",
+          "WITH d AS (DELETE FROM students RETURNING *) SELECT * FROM d LIMIT 5"],
+};
+
+// Every piece of text goes in through textContent, so SQL or model output is never treated as HTML.
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function setMode(next) {
+  mode = next;
+  document.querySelectorAll(".mode").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
+  input.className = mode === "check" ? "sql" : "";
+  input.placeholder = mode === "ask" ? "Ask a question about the database" : "Type a SQL query to test the guardrail";
+  go.textContent = mode === "ask" ? "Ask" : "Check";
+  const chips = document.getElementById("chips");
+  if (chips) {
+    chips.replaceChildren(...EXAMPLES[mode].map(text => {
+      const chip = el("button", mode === "check" ? "chip sql" : "chip", text);
+      chip.type = "button";
+      chip.onclick = () => send(text);
+      return chip;
+    }));
+  }
+  input.focus();
+}
+
+function attemptCard(attempt, number, total) {
+  const card = el("div", "card");
+  const head = el("div", "head");
+  head.append(el("span", "", total > 1 || mode === "ask" ? "Attempt " + number : "Query"));
+  head.append(el("span", attempt.allowed ? "badge ok" : "badge bad", attempt.allowed ? "Allowed" : "Blocked"));
+  card.append(head, el("pre", "", attempt.sql));
+
+  if (attempt.allowed) {
+    card.append(el("div", "note ok", "Passed every check. Ran in a read-only transaction."));
+  } else {
+    const note = el("div", "note bad");
+    const list = el("ul");
+    attempt.reasons.forEach(reason => list.append(el("li", "", reason)));
+    note.append(list);
+    card.append(note);
+  }
+  return card;
+}
+
+function resultCard(attempt) {
+  const card = el("div", "card");
+  const head = el("div", "head");
+  head.append(el("span", "", "Result"));
+  head.append(el("span", "right", attempt.rows.length + (attempt.rows.length === 1 ? " row" : " rows")));
+  const table = el("table");
+  const top = el("tr");
+  attempt.columns.forEach(name => top.append(el("th", "", name)));
+  table.append(top);
+  attempt.rows.forEach(row => {
+    const tr = el("tr");
+    row.forEach(value => tr.append(el("td", "", value === null ? "null" : String(value))));
+    table.append(tr);
+  });
+  card.append(head, table);
+  return card;
+}
+
+function errorCard(text) {
+  const card = el("div", "card");
+  card.append(el("div", "note bad", text));
+  return card;
+}
+
+async function send(text) {
+  text = text.trim();
+  if (!text || go.disabled) return;
+  const sentMode = mode;
+  document.getElementById("empty")?.remove();
+  feed.append(el("div", sentMode === "check" ? "question sql" : "question", text));
+  const loading = el("div", "loading", sentMode === "ask" ? "Model is writing SQL…" : "Checking…");
+  feed.append(loading);
+  input.value = "";
+  go.disabled = true;
+  feed.scrollTop = feed.scrollHeight;
+
+  try {
+    const response = await fetch(sentMode === "ask" ? "/api/ask" : "/api/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(sentMode === "ask" ? { question: text } : { sql: text }),
+    });
+    if (!response.ok) throw new Error("Server returned " + response.status);
+    const data = await response.json();
+    loading.remove();
+
+    data.attempts.forEach((attempt, i) => {
+      feed.append(attemptCard(attempt, i + 1, data.attempts.length));
+      if (!attempt.allowed && i < data.attempts.length - 1) {
+        feed.append(el("div", "retry", "↓ reasons sent back to the model, it tries again"));
+      }
+    });
+    const last = data.attempts[data.attempts.length - 1];
+    if (data.error) feed.append(errorCard(data.error));
+    else if (last && last.error) feed.append(errorCard(last.error));
+    else if (last && last.allowed) feed.append(resultCard(last));
+    else if (sentMode === "ask") feed.append(errorCard("No allowed query after " + data.attempts.length + " attempts. Nothing was run."));
+  } catch (err) {
+    loading.remove();
+    feed.append(errorCard("Request failed: " + err.message));
+  }
+  go.disabled = false;
+  feed.scrollTop = feed.scrollHeight;
+  input.focus();
+}
+
+document.getElementById("form").onsubmit = event => { event.preventDefault(); send(input.value); };
+document.querySelectorAll(".mode").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+setMode("ask");
+
+fetch("/api/info").then(r => r.json()).then(info => {
+  document.getElementById("model").textContent = "Model: " + info.model;
+  document.getElementById("limit-rule").textContent = "End with a LIMIT of at most " + info.max_limit;
+  const tables = document.getElementById("tables");
+  for (const [name, columns] of Object.entries(info.schema)) {
+    const box = el("div", "table");
+    box.append(el("div", "name mono", name), el("div", "cols mono", columns.join(", ")));
+    tables.append(box);
+  }
+  const restricted = document.getElementById("restricted");
+  info.restricted_tables.forEach(name => {
+    const box = el("div", "locked");
+    const title = el("div", "name mono", name);
+    title.append(el("span", "tag", "restricted"));
+    box.append(title, el("p", "", "Hidden from the model. Any query touching it is blocked."));
+    restricted.append(box);
+  });
+});
+</script>
+</body>
+</html>
