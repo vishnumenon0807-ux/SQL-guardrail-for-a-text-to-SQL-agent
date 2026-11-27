@@ -36,8 +36,8 @@
   .tag { font: 600 10.5px Inter, "Segoe UI", sans-serif; padding: 1px 7px; border-radius: 99px;
          background: var(--bad); color: #fff; margin-left: 6px; }
   .locked p { font-size: 11.5px; color: var(--mute); margin-top: 4px; }
-  .rules li { list-style: none; font-size: 13px; padding: 7px 0 7px 22px; border-bottom: 1px solid #f0ece3; position: relative; }
-  .rules li::before { content: ""; position: absolute; left: 2px; top: 13px; width: 8px; height: 8px;
+  .rules li { list-style: none; font-size: 13px; padding: 5px 0 5px 22px; border-bottom: 1px solid #f0ece3; position: relative; }
+  .rules li::before { content: ""; position: absolute; left: 2px; top: 11px; width: 8px; height: 8px;
                       border-radius: 50%; border: 2px solid var(--accent); }
 
   main { display: flex; flex-direction: column; min-height: 0; }
@@ -110,11 +110,16 @@
   <div id="restricted"></div>
   <h4>Every query must</h4>
   <ul class="rules">
-    <li>Parse as PostgreSQL</li>
-    <li>Be exactly one statement</li>
-    <li>Be a SELECT, with no write inside it</li>
-    <li>Stay away from restricted tables</li>
+    <li>Be one SELECT under 2,000 characters</li>
+    <li>Not write, or lock rows</li>
+    <li>Use only the tables above, at most 4</li>
+    <li>Not read restricted columns</li>
+    <li>Use only allowed functions</li>
+    <li>Join with JOIN ... ON, never CROSS JOIN</li>
+    <li>Nest subqueries at most 3 deep</li>
+    <li>Not sort by random()</li>
     <li id="limit-rule">End with a LIMIT</li>
+    <li>Have a low estimated cost</li>
   </ul>
 </aside>
 
@@ -147,7 +152,9 @@ let mode = "ask";
 const EXAMPLES = {
   ask: ["Show the top 5 students by CGPA", "Which department has the most students?", "Delete all the students"],
   check: ["SELECT * FROM students", "SELECT * FROM user_accounts LIMIT 5",
-          "WITH d AS (DELETE FROM students RETURNING *) SELECT * FROM d LIMIT 5"],
+          "WITH d AS (DELETE FROM students RETURNING *) SELECT * FROM d LIMIT 5",
+          "SELECT query_to_xml('select * from user_accounts', true, true, '') LIMIT 1",
+          "SELECT COUNT(*) FROM students"],
 };
 
 // Every piece of text goes in through textContent, so SQL or model output is never treated as HTML.
@@ -280,6 +287,13 @@ fetch("/api/info").then(r => r.json()).then(info => {
     const title = el("div", "name mono", name);
     title.append(el("span", "tag", "restricted"));
     box.append(title, el("p", "", "Hidden from the model. Any query touching it is blocked."));
+    restricted.append(box);
+  });
+  (info.restricted_columns || []).forEach(name => {
+    const box = el("div", "locked");
+    const title = el("div", "name mono", name);
+    title.append(el("span", "tag", "restricted"));
+    box.append(title, el("p", "", "Column hidden from the model. Any query reading it is blocked, SELECT * included."));
     restricted.append(box);
   });
 });

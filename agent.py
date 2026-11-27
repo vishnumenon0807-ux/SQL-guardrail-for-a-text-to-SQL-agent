@@ -11,7 +11,7 @@ import sys
 import psycopg
 import requests
 
-from guardrail import MAX_LIMIT, check
+from guardrail import MAX_LIMIT, check, check_cost, visible_schema
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/guardrail_demo")
 # Any OpenAI-compatible API works. The default is a local Ollama server.
@@ -20,13 +20,9 @@ LLM_API_KEY = os.environ.get("LLM_API_KEY", "none")
 LLM_MODEL = os.environ.get("LLM_MODEL", "llama3.1")
 MAX_ATTEMPTS = 3
 
-# The restricted table is left out, so the model is never told it exists.
-SCHEMA = {
-    "departments": ["dept_id", "name"],
-    "students": ["student_id", "name", "dept_id", "year", "cgpa"],
-    "courses": ["course_id", "code", "title", "credits", "dept_id"],
-    "enrollments": ["student_id", "course_id", "semester", "grade"],
-}
+# Restricted tables and columns are left out, so the model is never told
+# they exist. The guardrail still blocks them if a question names them.
+SCHEMA = visible_schema()
 
 SYSTEM_PROMPT = (
     "You write PostgreSQL queries for this database:\n\n"
@@ -52,16 +48,33 @@ def extract_sql(reply: str) -> str:
     return (match.group(1) if match else reply).strip()
 
 
+class TooExpensive(Exception):
+    """PostgreSQL estimated the query would cost more than the guardrail allows."""
+
+    def __init__(self, reasons: list[str]):
+        super().__init__("; ".join(reasons))
+        self.reasons = reasons
+
+
 def run_query(sql: str) -> tuple[list[str], list[tuple]]:
     """Run the query in a read-only transaction with a 5 second timeout.
 
-    This is a second layer. If the guardrail misses a write, PostgreSQL
-    itself refuses it.
+    First it asks PostgreSQL for the query plan. EXPLAIN without ANALYZE
+    plans the query but does not run it. If the estimated cost is too high,
+    the query is refused before any work is done.
+
+    The read-only transaction is a second layer. If the guardrail misses a
+    write, PostgreSQL itself refuses it.
     """
     with psycopg.connect(DATABASE_URL) as conn:
         conn.read_only = True
         with conn.cursor() as cur:
             cur.execute("SET LOCAL statement_timeout = 5000")
+            cur.execute("EXPLAIN (FORMAT JSON) " + sql)
+            plan = cur.fetchone()[0][0]["Plan"]
+            reasons = check_cost(plan["Total Cost"])
+            if reasons:
+                raise TooExpensive(reasons)
             cur.execute(sql)
             columns = [c.name for c in cur.description]
             return columns, cur.fetchmany(MAX_LIMIT)
@@ -74,6 +87,9 @@ def check_and_run(sql: str, run=run_query) -> dict:
     if not problems:
         try:
             result["columns"], result["rows"] = run(sql)
+        except TooExpensive as err:
+            # A blocked query, like any other: the model gets the reason.
+            result["allowed"], result["reasons"] = False, err.reasons
         except psycopg.Error as err:
             result["error"] = "Database error: " + str(err).strip()
     return result

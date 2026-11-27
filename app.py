@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 import agent
-from guardrail import MAX_LIMIT, RESTRICTED_TABLES
+from guardrail import MAX_LIMIT, RESTRICTED_COLUMNS, RESTRICTED_TABLES
 
 app = FastAPI(title="SQL Guardrail")
 
@@ -35,6 +35,7 @@ def info():
     return {
         "schema": agent.SCHEMA,
         "restricted_tables": sorted(RESTRICTED_TABLES),
+        "restricted_columns": sorted(f"{t}.{c}" for t, cols in RESTRICTED_COLUMNS.items() for c in cols),
         "max_limit": MAX_LIMIT,
         "max_attempts": agent.MAX_ATTEMPTS,
         "model": agent.LLM_MODEL,
